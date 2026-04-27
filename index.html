@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tutor Esami AI 🎓</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f4f8;
+            color: #333;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        h1 { color: #1e40af; text-align: center; }
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            margin-bottom: 20px;
+        }
+        label { display: block; font-weight: bold; margin-bottom: 8px; color: #1e40af; }
+        input[type="file"], textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            box-sizing: border-box;
+            margin-bottom: 15px;
+        }
+        textarea { resize: vertical; min-height: 100px; }
+        button {
+            width: 100%;
+            background-color: #1e40af;
+            color: white;
+            padding: 14px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+        button:hover { background-color: #1e3a8a; box-shadow: 0 4px 12px rgba(30, 64, 175, 0.4); }
+        button:active { transform: scale(0.98); }
+        
+        @keyframes respiro {
+            0% { opacity: 0.4; }
+            50% { opacity: 1; transform: scale(1.01); }
+            100% { opacity: 0.4; }
+        }
+        #loading {
+            display: none;
+            text-align: center;
+            margin-top: 20px;
+            color: #1e40af;
+            font-weight: bold;
+            animation: respiro 1.5s infinite ease-in-out;
+        }
+        #risultato {
+            margin-top: 20px;
+            padding: 20px;
+            background-color: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            white-space: pre-wrap;
+            display: none;
+            line-height: 1.6;
+            border-left: 5px solid #1e40af;
+        }
+        .warning {
+            font-size: 0.85em;
+            color: #b45309;
+            margin-top: -10px;
+            margin-bottom: 15px;
+            display: block;
+        }
+        input:disabled, textarea:disabled {
+            background-color: #e2e8f0;
+            color: #94a3b8;
+            cursor: not-allowed;
+        }
+        button:disabled {
+            background-color: #94a3b8;
+            color: #f1f5f9;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Tutor Esami AI 🎓</h1>
+    <p style="text-align: center;">Carica un capitolo in PDF o incolla il testo per generare una simulazione d'esame.</p>
+
+    <div class="card">
+        <label for="pdfInput">Opzione 1: Carica un file PDF (Max 15-20 pagine)</label>
+        <input type="file" id="pdfInput" accept="application/pdf">
+        <span class="warning">Assicurati di estrarre e caricare solo il capitolo che devi studiare, non l'intero libro da 500 pagine, altrimenti l'IA esaurirà la memoria!</span>
+
+        <label for="testoManuale">Opzione 2: Incolla il testo manualmente (Modalità 100% Offline)</label>
+        <textarea id="testoManuale" placeholder="Incolla qui gli appunti o il testo del capitolo se non hai un PDF..."></textarea>
+
+        <button onclick="avviaTutor()">Genera Quiz d'Esame</button>
+    </div>
+
+    <div id="loading">Il Prof sta leggendo il materiale e preparando le domande... ⏳</div>
+    <div id="risultato"></div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+        async function estraiTestoDaPDF(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = async function(event) {
+                    try {
+                        const typedarray = new Uint8Array(event.target.result);
+                        const pdf = await pdfjsLib.getDocument(typedarray).promise;
+                        let testoCompleto = "";
+                        
+                        for (let i = 1; i <= pdf.numPages; i++) {
+                            const page = await pdf.getPage(i);
+                            const textContent = await page.getTextContent();
+                            const testoPagina = textContent.items.map(item => item.str).join(" ");
+                            testoCompleto += testoPagina + "\n\n";
+                        }
+                        resolve(testoCompleto);
+                    } catch (error) {
+                        reject("Errore durante la lettura del PDF: " + error.message);
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        async function avviaTutor() {
+            console.log("--- 1. INIZIO PROCEDURA ---");
+            
+            const pdfInputElem = document.getElementById('pdfInput');
+            const testoManualeElem = document.getElementById('testoManuale');
+            const bottoneElem = document.querySelector('button');
+            
+            const pdfInput = pdfInputElem.files[0];
+            const testoManuale = testoManualeElem.value.trim();
+            const divRisultato = document.getElementById('risultato');
+            const divLoading = document.getElementById('loading');
+
+            if (!pdfInput && !testoManuale) {
+                console.warn("ATTENZIONE: Nessun file e nessun testo inserito.");
+                alert("Per favore, carica un PDF o incolla del testo!");
+                return;
+            }
+
+            console.log("2. Disattivazione dei campi UI...");
+            pdfInputElem.disabled = true;
+            testoManualeElem.disabled = true;
+            bottoneElem.disabled = true;
+            bottoneElem.textContent = "Elaborazione in corso... ⏳";
+
+            divLoading.style.display = 'block';
+            divRisultato.style.display = 'none';
+            divRisultato.textContent = '';
+
+            try {
+                let materialeDiStudio = "";
+
+                if (pdfInput) {
+                    console.log(`3a. Avvio estrazione testo dal PDF: ${pdfInput.name}`);
+                    materialeDiStudio = await estraiTestoDaPDF(pdfInput);
+                    console.log("-> Estrazione PDF completata con successo!");
+                } else {
+                    console.log("3b. Utilizzo del testo incollato manualmente.");
+                    materialeDiStudio = testoManuale;
+                }
+
+                console.log(`4. Lunghezza totale del testo da inviare: ${materialeDiStudio.length} caratteri.`);
+
+                const promptStudio = `
+                Sei un severo ma incoraggiante professore universitario. 
+                Basandoti ESCLUSIVAMENTE sul seguente testo, genera una simulazione d'esame.
+                
+                TESTO DA STUDIARE:
+                """
+                ${materialeDiStudio}
+                """
+                
+                Genera la simulazione ESATTAMENTE in questo modo:
+                1. Tre domande a risposta multipla (A, B, C, D) sui concetti chiave.
+                2. Due domande a risposta aperta per testare il ragionamento.
+                3. Le soluzioni corrette alla fine.
+                `;
+
+                console.log("5. Preparazione della richiesta API a Ollama...");
+                
+                // Salviamo il payload per comodità di debug
+                const requestPayload = {
+                    model: 'qwen3.5:0.8b', // Ricordati che deve essere il tuo modello!
+                    prompt: promptStudio,
+                    stream: false,
+                    options: { temperature: 0.3, num_ctx: 4096 }
+                };
+                console.log("-> Payload pronto:", requestPayload);
+
+                console.log("6. INVIO RICHIESTA FETCH A LCOALHOST:11434...");
+                const response = await fetch('http://localhost:11434/api/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(requestPayload)
+                });
+
+                console.log(`7. Risposta ricevuta dal server. Stato HTTP: ${response.status}`);
+
+                if (!response.ok) {
+                    throw new Error(`Errore di connessione a Ollama: Codice HTTP ${response.status}`);
+                }
+
+                console.log("8. Elaborazione in corso... attesa della risposta completa...");
+
+                const data = await response.json(); 
+
+                console.log("9. RISPOSTA COMPLETATA!");
+                console.log("Ecco cosa ha scritto l'IA (incluso il thinking process se presente):", data.response);
+
+                divLoading.style.display = 'none';
+                divRisultato.style.display = 'block';
+
+                divRisultato.textContent = data.response;
+
+            } catch (error) {
+                console.error("!!! ERRORE CRITICO INTERCETTATO !!!");
+                console.error("Dettaglio Errore:", error);
+                
+                divRisultato.textContent = "Ops! C'è stato un problema: " + error.message;
+                divRisultato.style.display = 'block';
+                divLoading.style.display = 'none';
+            } finally {
+                console.log("10. Esecuzione blocco Finally (Sblocco UI).");
+                pdfInputElem.disabled = false;
+                testoManualeElem.disabled = false;
+                bottoneElem.disabled = false;
+                bottoneElem.textContent = "Genera Quiz d'Esame";
+            }
+        }
+    </script>
+</body>
+</html>
