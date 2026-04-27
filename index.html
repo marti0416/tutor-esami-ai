@@ -106,7 +106,8 @@
 
         <label for="testoManuale">Opzione 2: Incolla il testo manualmente (Modalità 100% Offline)</label>
         <textarea id="testoManuale" placeholder="Incolla qui gli appunti o il testo del capitolo se non hai un PDF..."></textarea>
-
+        <label for="apiKey">🔑 Chiave API di Google Gemini (Richiesta)</label>
+        <input type="password" id="apiKey" placeholder="Incolla qui la tua API Key...">
         <button onclick="avviaTutor()">Genera Quiz d'Esame</button>
     </div>
 
@@ -182,6 +183,12 @@
 
                 console.log(`4. Lunghezza totale del testo da inviare: ${materialeDiStudio.length} caratteri.`);
 
+                // Recupera l'API key
+                const apiKey = document.getElementById('apiKey').value.trim();
+                if (!apiKey) {
+                    throw new Error("Devi inserire un'API Key di Gemini per continuare!");
+                }
+
                 const promptStudio = `
                 Sei un severo ma incoraggiante professore universitario. 
                 Basandoti ESCLUSIVAMENTE sul seguente testo, genera una simulazione d'esame.
@@ -197,19 +204,18 @@
                 3. Le soluzioni corrette alla fine.
                 `;
 
-                console.log("5. Preparazione della richiesta API a Ollama...");
+                console.log("5. Preparazione della richiesta API a Google Gemini...");
                 
-                // Salviamo il payload per comodità di debug
                 const requestPayload = {
-                    model: 'qwen3.5:0.8b', // Ricordati che deve essere il tuo modello!
-                    prompt: promptStudio,
-                    stream: false,
-                    options: { temperature: 0.3, num_ctx: 4096 }
+                    contents: [{
+                        parts: [{
+                            text: promptStudio
+                        }]
+                    }]
                 };
-                console.log("-> Payload pronto:", requestPayload);
 
-                console.log("6. INVIO RICHIESTA FETCH A LCOALHOST:11434...");
-                const response = await fetch('http://localhost:11434/api/generate', {
+                console.log("6. INVIO RICHIESTA FETCH A GEMINI API...");
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(requestPayload)
@@ -217,21 +223,24 @@
 
                 console.log(`7. Risposta ricevuta dal server. Stato HTTP: ${response.status}`);
 
+                const data = await response.json(); 
+
                 if (!response.ok) {
-                    throw new Error(`Errore di connessione a Ollama: Codice HTTP ${response.status}`);
+                    // Gestione degli errori specifici di Gemini (es. API key errata)
+                    throw new Error(data.error?.message || "Errore sconosciuto dall'API");
                 }
 
                 console.log("8. Elaborazione in corso... attesa della risposta completa...");
-
-                const data = await response.json(); 
+                
+                // Estrazione del testo dalla struttura dati di Gemini
+                const rispostaIA = data.candidates[0].content.parts[0].text;
 
                 console.log("9. RISPOSTA COMPLETATA!");
-                console.log("Ecco cosa ha scritto l'IA (incluso il thinking process se presente):", data.response);
 
                 divLoading.style.display = 'none';
                 divRisultato.style.display = 'block';
 
-                divRisultato.textContent = data.response;
+                divRisultato.textContent = rispostaIA;
 
             } catch (error) {
                 console.error("!!! ERRORE CRITICO INTERCETTATO !!!");
